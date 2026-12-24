@@ -940,6 +940,25 @@ async function loadGame() {
   } catch { gameErr = 'Couldn’t check for the latest version.'; }
   if (tab === 'game') render();
 }
+// farm:save {y, s, d, rm, floor, hearts, by, at}. The game opens this site with its numbers in the hash
+// (#farm=year.season.day.money.floor.hearts): digits only, kept in the same sealed data as everything else.
+const SEASONS = [['🌧️', 'Cool Rains'], ['🌸', 'Blossom'], ['☀️', 'Blaze'], ['🍂', 'Harvest Winds']];
+let farmNews = /^#farm=(\d{1,3})\.([0-3])\.(\d{1,2})\.(\d{1,10})\.(\d{1,3})\.(\d{1,2})$/.exec(location.hash);
+if (location.hash.startsWith('#farm=')) history.replaceState(null, '', '#game');
+function saveFarm() {
+  if (!farmNews) return;
+  const [y, s, d, rm, floor, hearts] = farmNews.slice(1).map(Number);
+  farmNews = null;
+  S.put('farm:save', { y, s, d, rm, floor, hearts, by: me(), at: Date.now() }, 'feat(game): update the farm card');
+  toast('🌾 Farm saved to our app');
+}
+function farmCard() {
+  const f = S.get('farm:save');
+  if (!f) return '<p class="muted small">In the game, open the phone (P), then Year, then “Show our farm in the Hangouts app”. Your farm appears here on both phones.</p>';
+  const [e, name] = SEASONS[f.s] || SEASONS[0];
+  return `<article class="act farm-card"><div class="a-top"><span class="c-emoji">${e}</span><div><h3>Our farm: ${name}, day ${+f.d}, year ${+f.y}</h3>
+    <div class="muted small">RM${(+f.rm).toLocaleString('en')} · mine floor ${+f.floor} of 100 · ${+f.hearts} hearts · from ${esc(nameOf(f.by))}, ${ago(f.at)}</div></div></div></article>`;
+}
 const myOs = () => (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'phone' : /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : '');
 function viewGame() {
   const g = game?.[0], os = myOs();
@@ -949,6 +968,7 @@ function viewGame() {
     <div class="section-head">
       <div><h1>Hangouts Life</h1><p class="muted">Our own cozy farm game. Farm, fish, explore and play together live from two computers.</p></div>
     </div>
+    ${farmCard()}
     ${!g ? `<p class="empty">${gameErr ? `${esc(gameErr)} <button class="linkish" data-act="game-retry">Try again</button>` : game ? 'The first version is on its way.' : 'Checking for the latest version…'}</p>` : `
     <div class="game-ver"><span class="pill">Version ${esc(g.version)}</span><span class="muted small">Released ${fmtDay(g.date, LONG)}</span></div>
     ${os === 'phone' ? '<p class="muted">The game runs on a computer. Open this page on your laptop to download it.</p>' : ''}
@@ -1925,6 +1945,7 @@ await S.init();
 route();
 await gate();
 route();
+setTimeout(saveFarm, 0);
 if (!S.ls.get('onboarded', false)) { S.ls.set('onboarded', true); if (!S.ls.get('me', null)) pickMe(); }
 else if (!S.ls.get('me', null) && S.get('cfg:people')) pickMe();
 S.sync().then(pushCheck);
