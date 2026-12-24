@@ -214,7 +214,7 @@ const burst = () => {
 };
 
 // ---- router -------------------------------------------------------------------
-const TABS = ['ask', 'calendar', 'plans', 'likes', 'ideas', 'week', 'activities', 'memories'];
+const TABS = ['ask', 'calendar', 'plans', 'likes', 'ideas', 'week', 'activities', 'memories', 'game'];
 let tab = 'ask', cleanup = null, painting = false, archiveQuery = '', lastHtml = '';
 function route() {
   const h = location.hash.slice(1);
@@ -919,6 +919,52 @@ function bindActivities(v) {
   filter();
 }
 
+// ---- Our game ---------------------------------------------------------------------
+// Files and version numbers come from this repo's GitHub releases tagged game-v<version>, so a new
+// release updates this page by itself. Release text is untrusted: it is escaped like everything else.
+const GAME_API = 'https://api.github.com/repos/MikachuFM2202/hangouts/releases?per_page=10';
+const GAME_OS = [
+  { id: 'windows', e: '🪟', name: 'Windows', on: 'Windows 10 or 11', steps: ['Open Downloads, right-click the zip and choose <b>Extract All</b>.', 'Open the HangoutsLife folder and double-click <b>HangoutsLife.exe</b>.', 'If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>. It asks because the game has no paid certificate.'] },
+  { id: 'mac', e: '🍎', name: 'Mac', on: 'Apple or Intel Mac', steps: ['Open the zip and move <b>Hangouts Life</b> to Applications.', 'Double-click it. If macOS blocks it, click <b>Done</b>.', 'Open System Settings → Privacy &amp; Security, scroll down and click <b>Open Anyway</b>.'] },
+];
+let game = null, gameErr = '', gameAt = 0;
+async function loadGame() {
+  gameAt = Date.now(); gameErr = '';
+  try {
+    const r = await fetch(GAME_API, { headers: { accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error(r.status);
+    game = (await r.json()).filter(x => !x.draft && /^game-v\d/.test(x.tag_name)).map(x => ({
+      version: x.tag_name.slice(6), date: x.published_at.slice(0, 10), notes: (x.body || '').split('\n').map(l => l.replace(/^[-*]\s*/, '').trim()).filter(Boolean),
+      files: Object.fromEntries(GAME_OS.map(o => [o.id, x.assets.find(a => a.name.toLowerCase().includes(o.id) && a.name.endsWith('.zip'))]).filter(([, a]) => a).map(([k, a]) => [k, { url: a.browser_download_url, mb: Math.round(a.size / 1e6) }])),
+    }));
+  } catch { gameErr = 'Couldn’t check for the latest version.'; }
+  if (tab === 'game') render();
+}
+const myOs = () => (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'phone' : /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : '');
+function viewGame() {
+  const g = game?.[0], os = myOs();
+  const list = [...GAME_OS].sort((a, b) => (b.id === os) - (a.id === os));
+  return `
+  <section class="game">
+    <div class="section-head">
+      <div><h1>Hangouts Life</h1><p class="muted">Our own cozy farm game. Farm, fish, explore and play together live from two computers.</p></div>
+    </div>
+    ${!g ? `<p class="empty">${gameErr ? `${esc(gameErr)} <button class="linkish" data-act="game-retry">Try again</button>` : game ? 'The first version is on its way.' : 'Checking for the latest version…'}</p>` : `
+    <div class="game-ver"><span class="pill">Version ${esc(g.version)}</span><span class="muted small">Released ${fmtDay(g.date, LONG)}</span></div>
+    ${os === 'phone' ? '<p class="muted">The game runs on a computer. Open this page on your laptop to download it.</p>' : ''}
+    <div class="act-grid">${list.map(o => { const f = g.files[o.id]; return `
+      <article class="act">
+        <div class="a-top"><span class="c-emoji">${o.e}</span><div><h3>${o.name}</h3><div class="muted small">${o.on}${f ? ` · ${f.mb} MB` : ''}</div></div></div>
+        <ol class="game-steps">${o.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+        <div class="card-actions">${f && f.url.startsWith('https://github.com/') ? `<a class="btn ${o.id === os ? 'primary' : ''}" href="${esc(f.url)}">Download ${esc(g.version)} for ${o.name}</a>` : '<span class="muted small">Not in this version</span>'}</div>
+      </article>`; }).join('')}</div>
+    <p class="muted small">To play together you both need the same version. The game shows its version on the title screen. Your saved farm stays when you update.</p>
+    <h2 class="col-title">What’s new</h2>
+    ${game.map(r => `<details class="game-log" ${r === g ? 'open' : ''}><summary>Version ${esc(r.version)} <span class="muted small">${fmtDay(r.date, LONG)}</span></summary><ul>${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>`).join('')}`}
+  </section>`;
+}
+function bindGame() { if (Date.now() - gameAt > 30 * 6e4) loadGame(); }
+
 // ---- Likes & dislikes -------------------------------------------------------------
 // like:<id> {by, cat, kind: 'like'|'dislike', text, at}. Commit messages stay generic: the repo is public.
 const LIKE_CATS = { food: '🍜 Food', drinks: '🧋 Drinks', sports: '🏸 Sports', shows: '🎬 Movies & shows', music: '🎵 Music', places: '📍 Places', gifts: '🎁 Gifts', icks: '🙅 Icks', other: '✨ Other' };
@@ -1244,6 +1290,7 @@ $('#view').addEventListener('click', e => {
     'like-new': () => likeForm({ by: likeWho === 'all' ? me() : likeWho, cat: likeCat === 'all' ? 'food' : likeCat, kind: 'like' }),
     'like-edit': () => d && likeForm(d),
     'week-find': findWeek,
+    'game-retry': loadGame,
     'wo-open': () => { const el = $('#wo-' + btn.dataset.day); if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } },
     'week-day': () => { weekDaytime = !weekDaytime; render(); },
     'week-when': () => { weekWhen = btn.dataset.v; render(); },
@@ -1871,8 +1918,8 @@ S.onChange(what => {
 });
 addEventListener('hashchange', () => setTimeout(noteAlert));
 addEventListener('hashchange', route);
-const VIEWS = { ask: viewAsk, calendar: viewCalendar, plans: viewPlans, likes: viewLikes, ideas: viewIdeas, week: viewWeek, activities: viewActivities, memories: viewMemories };
-const BIND = { ask: bindAsk, calendar: bindCalendar, ideas: bindIdeas, week: bindWeek, activities: bindActivities, memories: bindMemories };
+const VIEWS = { ask: viewAsk, calendar: viewCalendar, plans: viewPlans, likes: viewLikes, ideas: viewIdeas, week: viewWeek, activities: viewActivities, memories: viewMemories, game: viewGame };
+const BIND = { ask: bindAsk, calendar: bindCalendar, ideas: bindIdeas, week: bindWeek, activities: bindActivities, memories: bindMemories, game: bindGame };
 
 await S.init();
 route();
